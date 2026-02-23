@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
-import { APOLLO_VALUES, type ApolloValue } from "@/lib/values";
+import { sql, migrate } from "@/lib/db";
+import { APOLLO_VALUES } from "@/lib/values";
 
-// POST /api/award — award points to a member
-// Body: { member_id: number, value: ApolloValue, awarded_by: string, note?: string, points?: number }
 export async function POST(req: NextRequest) {
   const body = await req.json();
   const { member_id, value, awarded_by, note, points = 1 } = body;
@@ -29,20 +27,17 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const db = getDb();
+  await migrate();
 
-  const member = db.prepare("SELECT id FROM members WHERE id = ?").get(member_id);
-  if (!member) {
+  const { rows: memberRows } = await sql`SELECT id FROM members WHERE id = ${member_id}`;
+  if (!memberRows.length) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
 
-  const award = db
-    .prepare(
-      `INSERT INTO awards (member_id, value, points, awarded_by, note)
-       VALUES (?, ?, ?, ?, ?)
-       RETURNING *`
-    )
-    .get(member_id, value as ApolloValue, points, awarded_by.trim(), note?.trim() ?? null) as object;
-
-  return NextResponse.json(award, { status: 201 });
+  const { rows } = await sql`
+    INSERT INTO awards (member_id, value, points, awarded_by, note)
+    VALUES (${member_id}, ${value}, ${points}, ${awarded_by.trim()}, ${note?.trim() ?? null})
+    RETURNING *
+  `;
+  return NextResponse.json(rows[0], { status: 201 });
 }
